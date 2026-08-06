@@ -590,6 +590,28 @@
         align-items: center;
         justify-content: space-between;
         margin-bottom: 18px;
+        gap: 8px;
+      }
+      .game-back-btn {
+        background: #27272a;
+        border: 1px solid #3f3f46;
+        border-radius: 10px;
+        padding: 7px 11px;
+        color: #d4d4d8;
+        font-size: 12px;
+        font-weight: 800;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .game-back-btn:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+      .game-stats {
+        color: #71717a;
+        font-size: 12px;
+        margin-left: 6px;
       }
       .game-title {
         font-size: 17px;
@@ -689,6 +711,88 @@
       }
       .game-wrong {
         background: #dc2626;
+      }
+      .game-correct.selected {
+        box-shadow: 0 0 0 2px #fff, 0 0 0 4px #16a34a;
+      }
+      .game-wrong.selected {
+        box-shadow: 0 0 0 2px #fff, 0 0 0 4px #dc2626;
+      }
+      .game-setup-card {
+        background: #1c1c1f;
+        border: 1px solid #2d2d30;
+        border-radius: 24px;
+        padding: 24px 20px;
+      }
+      .game-setup-label {
+        color: #71717a;
+        font-size: 12px;
+        font-weight: 800;
+        margin-bottom: 12px;
+      }
+      .game-setup-option {
+        width: 100%;
+        text-align: left;
+        background: #27272a;
+        border: 1.5px solid #3f3f46;
+        border-radius: 14px;
+        padding: 14px 16px;
+        color: #fff;
+        cursor: pointer;
+        margin-bottom: 10px;
+      }
+      .game-setup-option.active {
+        border-color: #8b5cf6;
+        background: rgba(139, 92, 246, 0.12);
+      }
+      .game-setup-option-title {
+        font-size: 15px;
+        font-weight: 800;
+        margin-bottom: 4px;
+      }
+      .game-setup-option-sub {
+        font-size: 12px;
+        color: #a1a1aa;
+        line-height: 1.4;
+      }
+      .game-tag-select {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 12px 0 16px;
+      }
+      .game-tag-chip {
+        background: #27272a;
+        border: 1.5px solid #3f3f46;
+        border-radius: 999px;
+        padding: 7px 12px;
+        color: #d4d4d8;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .game-tag-chip.selected {
+        border-color: #8b5cf6;
+        background: rgba(139, 92, 246, 0.18);
+        color: #fff;
+      }
+      .game-resume-banner {
+        background: rgba(139, 92, 246, 0.12);
+        border: 1px solid rgba(139, 92, 246, 0.35);
+        border-radius: 14px;
+        padding: 14px 16px;
+        margin-bottom: 16px;
+      }
+      .game-resume-title {
+        font-size: 14px;
+        font-weight: 800;
+        margin-bottom: 6px;
+      }
+      .game-resume-sub {
+        font-size: 12px;
+        color: #a1a1aa;
+        margin-bottom: 12px;
+        line-height: 1.4;
       }
       .game-empty,
       .game-complete {
@@ -1077,7 +1181,7 @@
             </button>
             <button
               class="game-start-btn"
-              onclick="startGame()"
+              onclick="openGameSetup()"
               title="연습 게임"
             >
               🔥
@@ -1222,6 +1326,14 @@
     <div class="game-overlay" id="gameOverlay">
       <div class="game-shell">
         <div class="game-top">
+          <button
+            class="game-back-btn"
+            id="gameBackBtn"
+            onclick="undoGame()"
+            disabled
+          >
+            ← 이전
+          </button>
           <div class="game-title" id="gameTitle">연습 게임</div>
           <button class="game-close" onclick="closeGame()">나가기</button>
         </div>
@@ -1375,7 +1487,18 @@
         gameQueue = [],
         gameCurrent = null,
         gameAnswerShown = false,
-        gameInitialCount = 0;
+        gameInitialCount = 0,
+        gameCorrectCount = 0,
+        gameWrongCount = 0,
+        gameRevealedChoice = null,
+        gameHistory = [],
+        gameMode = "all",
+        gameSelectedTags = [],
+        gameSetupMode = "all",
+        gameSetupTags = [],
+        gameSetupAllTags = [],
+        gameSessionActive = false,
+        gameScreen = "setup";
       if (!LANGUAGES[currentLanguage]) currentLanguage = "japanese";
       function language() {
         return LANGUAGES[currentLanguage];
@@ -1796,31 +1919,250 @@
           })
           .join("");
       }
-      function startGame() {
-        gameQueue = phrases
-          .filter((p) => (p.korean || "").trim() && (p.japanese || "").trim())
-          .map((p) => ({ ...p }));
+      function shuffleArray(arr) {
+        const a = [...arr];
+        for (let i = a.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [a[i], a[j]] = [a[j], a[i]];
+        }
+        return a;
+      }
+      function getGameLangCode() {
+        const map = {
+          english: "en",
+          chinese: "zh",
+          japanese: "ja",
+          spanish: "es",
+          french: "fr",
+        };
+        return map[currentLanguage] || "ja";
+      }
+      function gameStateKey() {
+        return `gameState_${getGameLangCode()}`;
+      }
+      function captureGameState() {
+        return {
+          queue: gameQueue.map((p) => ({ ...p })),
+          current: gameCurrent ? { ...gameCurrent } : null,
+          answerShown: gameAnswerShown,
+          initialCount: gameInitialCount,
+          correctCount: gameCorrectCount,
+          wrongCount: gameWrongCount,
+          revealedChoice: gameRevealedChoice,
+          mode: gameMode,
+          selectedTags: [...gameSelectedTags],
+        };
+      }
+      function restoreGameState(snap) {
+        gameQueue = (snap.queue || []).map((p) => ({ ...p }));
+        gameCurrent = snap.current ? { ...snap.current } : null;
+        gameAnswerShown = !!snap.answerShown;
+        gameInitialCount = snap.initialCount || 0;
+        gameCorrectCount = snap.correctCount || 0;
+        gameWrongCount = snap.wrongCount || 0;
+        gameRevealedChoice = snap.revealedChoice || null;
+        gameMode = snap.mode || "all";
+        gameSelectedTags = [...(snap.selectedTags || [])];
+      }
+      function saveGameState() {
+        if (!gameSessionActive || gameScreen !== "play") return;
+        if (gameInitialCount === 0 && !gameCurrent) {
+          clearGameState();
+          return;
+        }
+        localStorage.setItem(
+          gameStateKey(),
+          JSON.stringify({
+            ...captureGameState(),
+            history: gameHistory.map((h) => ({
+              ...h,
+              queue: h.queue.map((p) => ({ ...p })),
+              current: h.current ? { ...h.current } : null,
+            })),
+            sessionActive: true,
+          })
+        );
+      }
+      function loadSavedGameState() {
+        const raw = localStorage.getItem(gameStateKey());
+        if (!raw) return null;
+        try {
+          const data = JSON.parse(raw);
+          if (!data.sessionActive) return null;
+          if (!data.current && !(data.queue && data.queue.length)) return null;
+          return data;
+        } catch {
+          return null;
+        }
+      }
+      function clearGameState() {
+        localStorage.removeItem(gameStateKey());
+      }
+      function updateGameBackBtn() {
+        const btn = document.getElementById("gameBackBtn");
+        if (!btn) return;
+        btn.disabled = gameScreen !== "play" || gameHistory.length === 0;
+        btn.style.visibility = gameScreen === "play" ? "visible" : "hidden";
+      }
+      function getGamePhrases(mode, tags) {
+        return phrases.filter((p) => {
+          if (!(p.korean || "").trim() || !(p.japanese || "").trim()) return false;
+          if (mode === "tags" && tags.length) {
+            return (p.tags || []).some((t) => tags.includes(t));
+          }
+          return true;
+        });
+      }
+      function openGameSetup() {
+        gameScreen = "setup";
+        gameSetupMode = gameMode || "all";
+        gameSetupTags = [...gameSelectedTags];
+        gameSetupAllTags = getAllTags();
+        document.getElementById("gameOverlay").classList.add("open");
+        document.getElementById("gameTitle").textContent = "연습 게임";
+        updateGameBackBtn();
+        renderGameSetup();
+      }
+      function renderGameSetup() {
+        const content = document.getElementById("gameContent");
+        const lang = language();
+        const saved = loadSavedGameState();
+        const allTags = gameSetupAllTags.length ? gameSetupAllTags : getAllTags();
+        const resumeHtml = saved
+          ? `<div class="game-resume-banner">
+              <div class="game-resume-title">▶ 진행 중인 퀴즈가 있어요</div>
+              <div class="game-resume-sub">남은 카드 ${
+                (saved.queue?.length || 0) + (saved.current ? 1 : 0)
+              }개 · 맞춤 ${saved.correctCount || 0} · 틀림 ${
+              saved.wrongCount || 0
+            }</div>
+              <div class="game-actions" style="margin-top:0">
+                <button class="game-btn game-primary" onclick="resumeGame()">이어서 하기</button>
+                <button class="game-btn game-secondary" onclick="discardSavedGame()">새로 시작하기</button>
+              </div>
+            </div>`
+          : "";
+        const allChip = `<button type="button" class="game-tag-chip game-tag-chip-all ${
+          gameSetupMode === "all" ? "selected" : ""
+        }" onclick="selectGameSetupAll()">📚 전체</button>`;
+        const tagChipsHtml = allTags
+          .map(
+            (t, i) =>
+              `<button type="button" class="game-tag-chip ${
+                gameSetupMode === "tags" && gameSetupTags.includes(t) ? "selected" : ""
+              }" onclick="toggleGameSetupTagByIndex(${i})">${escHtml(t)}</button>`
+          )
+          .join("");
+        const tagHint =
+          allTags.length === 0
+            ? `<div class="game-message-sub" style="margin:8px 0 0">등록된 태그가 없어요. 표현에 태그를 추가하면 여기서 골라 퀴즈할 수 있어요.</div>`
+            : "";
+        content.innerHTML = `<div class="game-setup-card">
+          ${resumeHtml}
+          <div class="game-setup-label">퀴즈 범위 선택</div>
+          <div class="game-setup-option-sub" style="margin-bottom:8px">눌러서 선택해요. 태그는 여러 개 골라서 합칠 수 있어요.</div>
+          <div class="game-tag-select" id="gameTagSelect">${allChip}${tagChipsHtml}</div>
+          ${tagHint}
+          <button class="game-btn game-primary" style="width:100%;margin-top:16px" onclick="confirmGameStart()">시작하기</button>
+        </div>`;
+      }
+      function selectGameSetupAll() {
+        gameSetupMode = "all";
+        gameSetupTags = [];
+        renderGameSetup();
+      }
+      function toggleGameSetupTagByIndex(i) {
+        const tag = gameSetupAllTags[i];
+        if (tag === undefined) return;
+        if (gameSetupTags.includes(tag)) {
+          gameSetupTags = gameSetupTags.filter((t) => t !== tag);
+        } else {
+          gameSetupTags = [...gameSetupTags, tag];
+        }
+        gameSetupMode = gameSetupTags.length ? "tags" : "all";
+        renderGameSetup();
+      }
+      function discardSavedGame() {
+        clearGameState();
+        renderGameSetup();
+      }
+      function resumeGame() {
+        const saved = loadSavedGameState();
+        if (!saved) {
+          renderGameSetup();
+          return;
+        }
+        restoreGameState(saved);
+        gameHistory = (saved.history || []).map((h) => ({
+          ...h,
+          queue: (h.queue || []).map((p) => ({ ...p })),
+          current: h.current ? { ...h.current } : null,
+        }));
+        gameSessionActive = true;
+        gameScreen = "play";
+        document.getElementById("gameTitle").textContent = "연습 게임";
+        updateGameBackBtn();
+        renderGame();
+      }
+      function confirmGameStart() {
+        if (gameSetupMode === "tags" && gameSetupTags.length === 0) {
+          alert("태그를 하나 이상 선택해주세요.");
+          return;
+        }
+        clearGameState();
+        startGame({ mode: gameSetupMode, tags: [...gameSetupTags] });
+      }
+      function startGame(options = {}) {
+        const mode = options.mode || "all";
+        const tags = options.tags || [];
+        const pool = getGamePhrases(mode, tags);
+        gameMode = mode;
+        gameSelectedTags = [...tags];
+        gameQueue = shuffleArray(pool).map((p) => ({ ...p }));
         gameInitialCount = gameQueue.length;
         gameCurrent = null;
         gameAnswerShown = false;
+        gameCorrectCount = 0;
+        gameWrongCount = 0;
+        gameRevealedChoice = null;
+        gameHistory = [];
+        gameSessionActive = true;
+        gameScreen = "play";
         document.getElementById("gameOverlay").classList.add("open");
+        document.getElementById("gameTitle").textContent = "연습 게임";
+        updateGameBackBtn();
         renderGame();
+        saveGameState();
       }
       function renderGame() {
         const content = document.getElementById("gameContent");
         const lang = language();
+        updateGameBackBtn();
+        if (gameScreen === "setup") {
+          renderGameSetup();
+          return;
+        }
         if (gameInitialCount === 0) {
-          content.innerHTML = `<div class="game-empty"><div class="game-empty-icon">📝</div><div class="game-message-title">먼저 표현을 추가해주세요</div><div class="game-message-sub">${lang.name} 표현을 추가하면 플래시카드 연습을 시작할 수 있어요.</div><button class="game-btn game-primary" onclick="closeGame()">나가기</button></div>`;
+          content.innerHTML = `<div class="game-empty"><div class="game-empty-icon">📝</div><div class="game-message-title">퀴즈할 표현이 없어요</div><div class="game-message-sub">${
+            gameMode === "tags"
+              ? "선택한 태그에 해당하는 표현이 없습니다."
+              : `${lang.name} 표현을 추가하면 플래시카드 연습을 시작할 수 있어요.`
+          }</div><button class="game-btn game-primary" onclick="openGameSetup()">돌아가기</button></div>`;
           return;
         }
         if (!gameCurrent) gameCurrent = gameQueue.shift();
         if (!gameCurrent) {
-          content.innerHTML = `<div class="game-complete"><div class="game-complete-icon">🎉</div><div class="game-message-title">모두 맞췄어요!</div><div class="game-message-sub">${lang.name} 표현을 끝까지 연습했습니다.</div><div class="game-actions"><button class="game-btn game-primary" onclick="restartGame()">다시 하기</button><button class="game-btn game-secondary" onclick="closeGame()">나가기</button></div></div>`;
+          clearGameState();
+          gameSessionActive = false;
+          content.innerHTML = `<div class="game-complete"><div class="game-complete-icon">🎉</div><div class="game-message-title">모두 맞췄어요!</div><div class="game-message-sub">${lang.name} 표현을 끝까지 연습했습니다.<br>맞춤 ${gameCorrectCount} · 틀림 ${gameWrongCount}</div><div class="game-actions"><button class="game-btn game-primary" onclick="restartGame()">다시 하기</button><button class="game-btn game-secondary" onclick="closeGame()">나가기</button></div></div>`;
           return;
         }
+        const correctClass =
+          gameRevealedChoice === "correct" ? " selected" : "";
+        const wrongClass = gameRevealedChoice === "wrong" ? " selected" : "";
         content.innerHTML = `<div class="game-counter">남은 카드 ${
           gameQueue.length + 1
-        }개</div><div class="practice-card"><div class="practice-label">한국어 뜻</div><div class="practice-question">${escHtml(
+        }개<span class="game-stats">· 맞춤 ${gameCorrectCount} · 틀림 ${gameWrongCount}</span></div><div class="practice-card"><div class="practice-label">한국어 뜻</div><div class="practice-question">${escHtml(
           gameCurrent.korean || ""
         )}</div><button class="game-btn game-primary" id="showAnswerBtn" onclick="showGameAnswer()" style="display:${
           gameAnswerShown ? "none" : "block"
@@ -1838,32 +2180,99 @@
             : ""
         }</div><div class="game-result-row ${
           gameAnswerShown ? "show" : ""
-        }" id="gameResultRow"><button class="game-btn game-correct" onclick="markGameCorrect()">맞췄어요 ✅</button><button class="game-btn game-wrong" onclick="markGameWrong()">틀렸어요 ❌</button></div></div>`;
+        }" id="gameResultRow"><button class="game-btn game-correct${correctClass}" onclick="markGameCorrect()">맞췄어요 ✅</button><button class="game-btn game-wrong${wrongClass}" onclick="markGameWrong()">틀렸어요 ❌</button></div></div>`;
       }
       function showGameAnswer() {
         gameAnswerShown = true;
+        saveGameState();
+        renderGame();
+      }
+      function removeCurrentFromQueue() {
+        if (!gameCurrent) return;
+        const idx = gameQueue.findLastIndex((p) => p.id === gameCurrent.id);
+        if (idx >= 0) gameQueue.splice(idx, 1);
+      }
+      function applyGameMark(choice) {
+        if (!gameAnswerShown || !gameCurrent) return;
+        const prev = gameRevealedChoice;
+
+        if (prev === choice) {
+          gameHistory.push({ ...captureGameState(), undoneChoice: choice });
+          if (choice === "correct") gameCorrectCount++;
+          else {
+            gameWrongCount++;
+            gameQueue.push({ ...gameCurrent });
+          }
+          gameCurrent = null;
+          gameAnswerShown = false;
+          gameRevealedChoice = null;
+          saveGameState();
+          renderGame();
+          return;
+        }
+
+        if (prev !== null) {
+          gameHistory.push({ ...captureGameState(), undoneChoice: choice });
+          if (choice === "correct") gameCorrectCount++;
+          else {
+            gameWrongCount++;
+            gameQueue.push({ ...gameCurrent });
+          }
+          gameCurrent = null;
+          gameAnswerShown = false;
+          gameRevealedChoice = null;
+          saveGameState();
+          renderGame();
+          return;
+        }
+
+        gameHistory.push({ ...captureGameState(), undoneChoice: choice });
+        if (choice === "correct") gameCorrectCount++;
+        else gameWrongCount++;
+        if (choice === "wrong") gameQueue.push({ ...gameCurrent });
+        gameCurrent = null;
+        gameAnswerShown = false;
+        gameRevealedChoice = null;
+        saveGameState();
         renderGame();
       }
       function markGameCorrect() {
-        gameCurrent = null;
-        gameAnswerShown = false;
-        renderGame();
+        applyGameMark("correct");
       }
       function markGameWrong() {
-        if (gameCurrent) gameQueue.push(gameCurrent);
-        gameCurrent = null;
-        gameAnswerShown = false;
+        applyGameMark("wrong");
+      }
+      function undoGame() {
+        if (!gameHistory.length) return;
+        const snap = gameHistory.pop();
+        restoreGameState(snap);
+        gameRevealedChoice = snap.undoneChoice || null;
+        saveGameState();
         renderGame();
       }
       function restartGame() {
-        startGame();
+        startGame({ mode: gameMode, tags: gameSelectedTags });
       }
       function closeGame() {
+        if (gameScreen === "play" && gameSessionActive && (gameCurrent || gameQueue.length)) {
+          saveGameState();
+        }
         document.getElementById("gameOverlay").classList.remove("open");
         gameQueue = [];
         gameCurrent = null;
         gameAnswerShown = false;
         gameInitialCount = 0;
+        gameCorrectCount = 0;
+        gameWrongCount = 0;
+        gameRevealedChoice = null;
+        gameHistory = [];
+        gameSessionActive = false;
+        gameScreen = "setup";
+        updateGameBackBtn();
+      }
+      function quitGameSession() {
+        clearGameState();
+        closeGame();
       }
       function toggleCard(id) {
         if (openCards.has(id)) openCards.delete(id);
